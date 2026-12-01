@@ -1,5 +1,5 @@
-server.py
-requirements.txt
+local_server.py
+requirements-local.txt
 Telco_Churn_Prediction.ipynb
 Telco-Customer-Churn.csv
 __pycache__/
