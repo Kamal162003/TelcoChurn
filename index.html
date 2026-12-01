@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TelcoChurn Studio — Customer Churn Prediction Web App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="vendor/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">TC</span>
+        <div>
+          <h1 class="brand-title">TelcoChurn Studio</h1>
+          <p class="brand-sub">IBM Telco Customer Churn • Logistic Regression &amp; Decision Tree</p>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Application sections">
+        <button type="button" class="nav-tab is-active" data-tab="predictor" role="tab" aria-selected="true">
+          Live Predictor
+        </button>
+        <button type="button" class="nav-tab" data-tab="batch" role="tab" aria-selected="false">
+          Batch CSV Scoring
+        </button>
+        <button type="button" class="nav-tab" data-tab="explorer" role="tab" aria-selected="false">
+          Customer Explorer
+        </button>
+        <button type="button" class="nav-tab" data-tab="insights" role="tab" aria-selected="false">
+          Model &amp; Data Insights
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span id="server-status" class="status-pill status-pill--loading">Connecting...</span>
+        <a class="btn btn-ghost btn-sm" href="presentation.html">Slide Deck &rarr;</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: LIVE PREDICTOR -->
+    <section id="tab-predictor" class="tab-panel is-active" role="tabpanel">
+      <div class="section-head">
+        <div>
+          <h2>Customer Churn Risk Predictor</h2>
+          <p class="muted">
+            Score any customer profile in real time using the balanced Logistic Regression and Decision Tree models trained on the IBM Telco dataset (7,043 customers).
+          </p>
+        </div>
+        <div class="presets-bar" aria-label="Sample customer presets">
+          <span class="presets-label">Presets:</span>
+          <button type="button" class="chip" data-preset="high-risk">New Fiber Month-to-Month</button>
+          <button type="button" class="chip" data-preset="loyal">Loyal Two-Year Customer</button>
+          <button type="button" class="chip" data-preset="senior">Senior High-Bill Fiber</button>
+          <button type="button" class="chip" data-preset="phone-only">Phone-Only 1-Year</button>
+        </div>
+      </div>
+
+      <div class="predictor-grid">
+        <!-- Customer Profile Form -->
+        <form id="predict-form" class="card form-card">
+          <div class="form-section">
+            <h3 class="form-section-title">Account &amp; Billing</h3>
+            <div class="fields-grid">
+              <label class="field">
+                <span>Contract</span>
+                <select name="Contract" id="f-Contract">
+                  <option value="Month-to-month">Month-to-month</option>
+                  <option value="One year">One year</option>
+                  <option value="Two year">Two year</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Payment Method</span>
+                <select name="PaymentMethod" id="f-PaymentMethod">
+                  <option value="Electronic check">Electronic check</option>
+                  <option value="Mailed check">Mailed check</option>
+                  <option value="Bank transfer (automatic)">Bank transfer (automatic)</option>
+                  <option value="Credit card (automatic)">Credit card (automatic)</option>
+                </select>
+              </label>
+
+              <label class="field field--full">
+                <div class="field-row">
+                  <span>Tenure (months)</span>
+                  <strong id="val-tenure">3 mo</strong>
+                </div>
+                <div class="range-row">
+                  <input type="range" id="r-tenure" min="0" max="72" step="1" value="3" />
+                  <input type="number" name="tenure" id="f-tenure" min="0" max="120" step="1" value="3" />
+                </div>
+              </label>
+
+              <label class="field field--full">
+                <div class="field-row">
+                  <span>Monthly Charges ($)</span>
+                  <strong id="val-monthly">$84.50</strong>
+                </div>
+                <div class="range-row">
+                  <input type="range" id="r-MonthlyCharges" min="18" max="120" step="0.5" value="84.5" />
+                  <input type="number" name="MonthlyCharges" id="f-MonthlyCharges" min="0" max="500" step="0.5" value="84.5" />
+                </div>
+              </label>
+
+              <label class="field">
+                <div class="field-row">
+                  <span>Total Charges ($)</span>
+                  <label class="inline-check">
+                    <input type="checkbox" id="auto-total" checked />
+                    <span>Auto</span>
+                  </label>
+                </div>
+                <input type="number" name="TotalCharges" id="f-TotalCharges" min="0" max="20000" step="0.5" value="253.5" />
+              </label>
+
+              <label class="field">
+                <span>Paperless Billing</span>
+                <select name="PaperlessBilling" id="f-PaperlessBilling">
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3 class="form-section-title">Subscribed Services</h3>
+            <div class="fields-grid">
+              <label class="field">
+                <span>Internet Service</span>
+                <select name="InternetService" id="f-InternetService">
+                  <option value="Fiber optic">Fiber optic</option>
+                  <option value="DSL">DSL</option>
+                  <option value="No">No</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Phone Service</span>
+                <select name="PhoneService" id="f-PhoneService">
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Multiple Lines</span>
+                <select name="MultipleLines" id="f-MultipleLines">
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No phone service">No phone service</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Online Security</span>
+                <select name="OnlineSecurity" id="f-OnlineSecurity" data-internet-addon>
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No internet service">No internet service</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Online Backup</span>
+                <select name="OnlineBackup" id="f-OnlineBackup" data-internet-addon>
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No internet service">No internet service</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Device Protection</span>
+                <select name="DeviceProtection" id="f-DeviceProtection" data-internet-addon>
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No internet service">No internet service</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Tech Support</span>
+                <select name="TechSupport" id="f-TechSupport" data-internet-addon>
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No internet service">No internet service</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Streaming TV</span>
+                <select name="StreamingTV" id="f-StreamingTV" data-internet-addon>
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                  <option value="No internet service">No internet service</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Streaming Movies</span>
+                <select name="StreamingMovies" id="f-StreamingMovies" data-internet-addon>
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No internet service">No internet service</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3 class="form-section-title">Demographics</h3>
+            <div class="fields-grid fields-grid--4">
+              <label class="field">
+                <span>Gender</span>
+                <select name="gender" id="f-gender">
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Senior Citizen</span>
+                <select name="SeniorCitizen" id="f-SeniorCitizen">
+                  <option value="0">No</option>
+                  <option value="1">Yes</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Partner</span>
+                <select name="Partner" id="f-Partner">
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Dependents</span>
+                <select name="Dependents" id="f-Dependents">
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-footer">
+            <button type="submit" class="btn btn-primary">Predict Churn Risk</button>
+            <span class="muted small">Auto-updates as you adjust any field</span>
+          </div>
+        </form>
+
+        <!-- Prediction Results -->
+        <div class="results-col">
+          <div class="card hero-score-card">
+            <div class="score-top">
+              <div>
+                <span class="kicker">Balanced Logistic Regression Score</span>
+                <div class="score-value-row">
+                  <span id="pred-prob" class="score-big">--%</span>
+                  <span id="pred-tier" class="badge badge--high">Calculating</span>
+                </div>
+                <p id="pred-summary" class="muted">Adjust inputs to evaluate customer churn probability.</p>
+              </div>
+              <div class="verdict-box">
+                <span class="verdict-label">Decision</span>
+                <strong id="pred-label" class="verdict-text">--</strong>
+              </div>
+            </div>
+
+            <div class="meter-track" aria-hidden="true">
+              <div id="pred-meter" class="meter-fill" style="width: 0%"></div>
+            </div>
+            <div class="meter-scale">
+              <span>0% (Stay)</span>
+              <span>40% Moderate</span>
+              <span>65% High Risk</span>
+              <span>100%</span>
+            </div>
+
+            <div class="model-compare-strip">
+              <div class="mini-model">
+                <span class="mini-label">LR (Balanced)</span>
+                <strong id="cmp-lr-bal">--</strong>
+              </div>
+              <div class="mini-model">
+                <span class="mini-label">DT (Balanced)</span>
+                <strong id="cmp-dt-bal">--</strong>
+              </div>
+              <div class="mini-model">
+                <span class="mini-label">LR (Before)</span>
+                <strong id="cmp-lr-unb">--</strong>
+              </div>
+              <div class="mini-model">
+                <span class="mini-label">DT (Before)</span>
+                <strong id="cmp-dt-unb">--</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Why This Score? (Feature Drivers)</h3>
+            <p class="muted small">Log-odds contribution from balanced Logistic Regression for this profile.</p>
+            <div id="drivers-list" class="drivers-list"></div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Decision Tree Rule Path</h3>
+            <p class="muted small">Exact if/then splits traversed in the depth-4 balanced Decision Tree.</p>
+            <div id="tree-path" class="tree-path"></div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Recommended Retention Actions</h3>
+            <div id="recs-list" class="recs-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BATCH CSV SCORING -->
+    <section id="tab-batch" class="tab-panel" role="tabpanel" hidden>
+      <div class="section-head">
+        <div>
+          <h2>Batch Customer CSV Scoring</h2>
+          <p class="muted">
+            Upload a CSV with IBM Telco columns to score up to 10,000 customers at once and export prioritized retention lists.
+          </p>
+        </div>
+        <div class="batch-actions">
+          <button type="button" id="btn-score-sample" class="btn btn-primary">Score 25 Sample Customers</button>
+          <a href="/api/sample-csv" class="btn btn-ghost">Download Sample CSV</a>
+        </div>
+      </div>
+
+      <div class="card upload-card" id="dropzone">
+        <input type="file" id="csv-file-input" accept=".csv,text/csv" hidden />
+        <p class="upload-title">Drop a Telco CSV file here, or <button type="button" id="btn-choose-file" class="link-btn">browse from your computer</button></p>
+        <p class="muted small">Supports standard Telco columns (<code>Contract</code>, <code>tenure</code>, <code>MonthlyCharges</code>, <code>InternetService</code>, etc.). <code>customerID</code> and <code>Churn</code> are optional.</p>
+      </div>
+
+      <div id="batch-results" hidden>
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <span class="kpi-label">Customers Scored</span>
+            <strong id="b-total" class="kpi-value">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Flagged Churners</span>
+            <strong id="b-flagged" class="kpi-value coral">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">High Risk (&ge;65%)</span>
+            <strong id="b-high" class="kpi-value coral">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Moderate Risk</span>
+            <strong id="b-mod" class="kpi-value amber">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Low Risk</span>
+            <strong id="b-low" class="kpi-value teal">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Avg Probability</span>
+            <strong id="b-avg" class="kpi-value">0%</strong>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="table-toolbar">
+            <h3>Scored Customers (Sorted Highest Risk First)</h3>
+            <button type="button" id="btn-export-csv" class="btn btn-ghost btn-sm">Export Scored CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Customer ID</th>
+                  <th>Contract</th>
+                  <th>Tenure</th>
+                  <th>Monthly $</th>
+                  <th>Internet</th>
+                  <th>LR Prob</th>
+                  <th>LR Pred</th>
+                  <th>DT Pred</th>
+                  <th>Risk Tier</th>
+                  <th id="b-actual-col" hidden>Actual</th>
+                </tr>
+              </thead>
+              <tbody id="batch-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CUSTOMER EXPLORER -->
+    <section id="tab-explorer" class="tab-panel" role="tabpanel" hidden>
+      <div class="section-head">
+        <div>
+          <h2>Held-Out Test Set Explorer (n = 1,409)</h2>
+          <p class="muted">
+            Inspect real customers from the 20% stratified test split, compare model predictions against ground truth, and load any customer into the Live Predictor.
+          </p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="explorer-controls">
+          <input type="search" id="exp-search" class="search-input" placeholder="Search ID, contract, internet, payment method..." />
+          <div class="filter-pills" role="group" aria-label="Filter customers">
+            <button type="button" class="chip is-active" data-filter="all">All</button>
+            <button type="button" class="chip" data-filter="high_risk">High Risk</button>
+            <button type="button" class="chip" data-filter="actual_churn">Actual Churners</button>
+            <button type="button" class="chip" data-filter="caught">Caught (TP)</button>
+            <button type="button" class="chip" data-filter="missed">Missed (FN)</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Customer ID</th>
+                <th>Contract</th>
+                <th>Tenure</th>
+                <th>Monthly $</th>
+                <th>Internet</th>
+                <th>LR Prob</th>
+                <th>LR Pred</th>
+                <th>DT Pred</th>
+                <th>Actual</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="exp-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="pagination-bar">
+          <span id="exp-count" class="muted small">Showing 0 of 0</span>
+          <div class="pager-btns">
+            <button type="button" id="exp-prev" class="btn btn-ghost btn-sm">Previous</button>
+            <button type="button" id="exp-next" class="btn btn-ghost btn-sm">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MODEL & DATA INSIGHTS -->
+    <section id="tab-insights" class="tab-panel" role="tabpanel" hidden>
+      <div class="section-head">
+        <div>
+          <h2>Model Evaluation &amp; Dataset Insights</h2>
+          <p class="muted">
+            Metrics, confusion matrices, balanced Logistic Regression weights, Decision Tree rules, and churn rates computed live from <code>Telco-Customer-Churn.csv</code>.
+          </p>
+        </div>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-card">
+          <span class="kpi-label">Total Customers</span>
+          <strong id="ins-total" class="kpi-value">--</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Train / Test Split</span>
+          <strong id="ins-split" class="kpi-value">--</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Baseline Churn Rate</span>
+          <strong id="ins-churn-rate" class="kpi-value coral">--</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Encoded Features</span>
+          <strong id="ins-features" class="kpi-value">--</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Balanced Recall</span>
+          <strong class="kpi-value teal">78.3%</strong>
+        </div>
+      </div>
+
+      <div class="insights-grid-2">
+        <div class="card">
+          <h3 class="card-title">Model Benchmark Table</h3>
+          <p class="muted small">Balancing classes trades ~6% accuracy for +22–27 pts recall.</p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Setting</th>
+                  <th>Accuracy</th>
+                  <th>Precision</th>
+                  <th>Recall</th>
+                  <th>F1</th>
+                </tr>
+              </thead>
+              <tbody id="ins-metrics-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Recall Before vs. After Balancing</h3>
+          <div class="chart-box">
+            <canvas id="chart-ins-recall"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Test Set Confusion Matrices (n = 1,409)</h3>
+        <div class="cm-grid">
+          <div class="cm-card">
+            <h4>Logistic Regression • Before</h4>
+            <div data-cm="lr-before"></div>
+          </div>
+          <div class="cm-card">
+            <h4>Logistic Regression • Balanced</h4>
+            <div data-cm="lr-after"></div>
+          </div>
+          <div class="cm-card">
+            <h4>Decision Tree • Before</h4>
+            <div data-cm="dt-before"></div>
+          </div>
+          <div class="cm-card">
+            <h4>Decision Tree • Balanced</h4>
+            <div data-cm="dt-after"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="insights-grid-2">
+        <div class="card">
+          <h3 class="card-title">Top Logistic Regression Coefficients (Balanced)</h3>
+          <p class="muted small">Coral raises churn probability; teal reduces churn probability.</p>
+          <div class="chart-box chart-box--tall">
+            <canvas id="chart-ins-coef"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Decision Tree Rules (max_depth = 4, balanced)</h3>
+          <p class="muted small">Human-readable splits generated directly by scikit-learn.</p>
+          <pre id="ins-tree-text" class="tree-pre">Loading tree...</pre>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Empirical Churn Rates by Customer Segment</h3>
+        <div class="segments-grid">
+          <div class="seg-box">
+            <h4>Contract Type</h4>
+            <div class="chart-box chart-box--sm"><canvas id="chart-seg-contract"></canvas></div>
+          </div>
+          <div class="seg-box">
+            <h4>Tenure Band</h4>
+            <div class="chart-box chart-box--sm"><canvas id="chart-seg-tenure"></canvas></div>
+          </div>
+          <div class="seg-box">
+            <h4>Monthly Charges</h4>
+            <div class="chart-box chart-box--sm"><canvas id="chart-seg-charges"></canvas></div>
+          </div>
+          <div class="seg-box">
+            <h4>Tech Support</h4>
+            <div class="chart-box chart-box--sm"><canvas id="chart-seg-support"></canvas></div>
+          </div>
+          <div class="seg-box">
+            <h4>Internet Service</h4>
+            <div class="chart-box chart-box--sm"><canvas id="chart-seg-internet"></canvas></div>
+          </div>
+          <div class="seg-box">
+            <h4>Payment Method</h4>
+            <div class="chart-box chart-box--sm"><canvas id="chart-seg-payment"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

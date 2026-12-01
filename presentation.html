@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Churn Prediction for a Telecom Company</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="presentation.css" />
+  <script src="vendor/chart.umd.min.js" defer></script>
+  <script src="presentation.js" defer></script>
+</head>
+<body>
+  <div class="deck" role="application" aria-label="Customer Churn Prediction Presentation">
+    <div id="top-gradient-bar" class="top-gradient-bar is-hidden" aria-hidden="true"></div>
+
+    <main id="slide-stage" class="slide-stage">
+      <!-- Slide 1: Title -->
+      <section class="slide slide--hero is-active" data-slide="1" role="region" aria-roledescription="slide" aria-label="Slide 1 of 9: Title">
+        <div class="slide-inner hero-layout">
+          <div class="hero-badge">
+            <span class="dot dot--teal" aria-hidden="true"></span>
+            <span>Risk Analytics • Machine Learning Case Study</span>
+          </div>
+          <h1 class="hero-title">Predicting Customer Churn</h1>
+          <p class="hero-subtitle">Catching at-risk telecom customers before they leave</p>
+          <div class="hero-accent-bar" aria-hidden="true"></div>
+          <div class="hero-meta">
+            <div class="hero-meta-item">
+              <span class="hero-meta-label">Dataset</span>
+              <span class="hero-meta-value">IBM Telco (7,043 customers)</span>
+            </div>
+            <div class="hero-meta-item">
+              <span class="hero-meta-label">Models</span>
+              <span class="hero-meta-value">Logistic Regression &amp; Decision Tree</span>
+            </div>
+            <div class="hero-meta-item">
+              <span class="hero-meta-label">Focus</span>
+              <span class="hero-meta-value">Class Imbalance &amp; Retention Recall</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 2: Problem -->
+      <section class="slide" data-slide="2" role="region" aria-roledescription="slide" aria-label="Slide 2 of 9: Problem" hidden>
+        <div class="slide-inner">
+          <header class="slide-header">
+            <span class="kicker">01 • Business Problem</span>
+            <h2 class="slide-title">Losing customers is expensive</h2>
+          </header>
+
+          <div class="grid-problem">
+            <div class="stack-gap">
+              <article class="card card--accent-coral">
+                <h3>Churn drains recurring revenue</h3>
+                <p>When a subscriber switches to a competitor, the company loses predictable monthly billing and all future cross-sell value immediately.</p>
+              </article>
+              <article class="card card--accent-teal">
+                <h3>Retention is cheaper than acquisition</h3>
+                <p>Winning a new customer costs far more in marketing and onboarding than offering an at-risk subscriber a targeted discount or better plan before they leave.</p>
+              </article>
+            </div>
+
+            <aside class="card stat-hero">
+              <span class="stat-kicker">Baseline Churn Rate</span>
+              <div class="big-coral-num">26.5%</div>
+              <p class="stat-caption">of customers churn—more than 1 in 4 accounts leave without intervention.</p>
+              <div class="split-bar" role="img" aria-label="73.5 percent stay versus 26.5 percent churn">
+                <div class="split-bar__stay" style="width: 73.5%">73.5% Stay</div>
+                <div class="split-bar__churn" style="width: 26.5%">26.5%</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 3: Dataset Overview -->
+      <section class="slide" data-slide="3" role="region" aria-roledescription="slide" aria-label="Slide 3 of 9: Dataset Overview" hidden>
+        <div class="slide-inner">
+          <header class="slide-header">
+            <span class="kicker">02 • Dataset Overview</span>
+            <h2 class="slide-title">7,043 IBM Telco customers described by 20 features</h2>
+          </header>
+
+          <div class="grid-4">
+            <article class="card stat-card">
+              <span class="stat-card__label">Customers</span>
+              <div class="stat-card__value text-coral">7,043</div>
+              <p class="stat-card__desc">Individual subscriber records in the IBM Telco dataset.</p>
+            </article>
+
+            <article class="card stat-card">
+              <span class="stat-card__label">Input Features</span>
+              <div class="stat-card__value text-steel">20</div>
+              <p class="stat-card__desc">Demographics, contract terms, services, billing, and tenure.</p>
+            </article>
+
+            <article class="card stat-card">
+              <span class="stat-card__label">Target Label</span>
+              <div class="stat-card__value text-navy">Churn</div>
+              <p class="stat-card__desc">
+                <span class="pill pill--coral">Yes: 26.5%</span>
+                <span class="pill pill--teal">No: 73.5%</span>
+              </p>
+            </article>
+
+            <article class="card stat-card">
+              <span class="stat-card__label">Train / Test Split</span>
+              <div class="stat-card__value text-teal">80 / 20</div>
+              <p class="stat-card__desc">Stratified split keeping 26.5% churn in both sets.</p>
+            </article>
+          </div>
+
+          <div class="card feature-strip">
+            <span class="feature-strip__title">Key Feature Signals</span>
+            <div class="tag-list">
+              <span class="tag">Tenure (months)</span>
+              <span class="tag">Monthly Charges</span>
+              <span class="tag">Total Charges</span>
+              <span class="tag">Contract Type</span>
+              <span class="tag">Internet Service</span>
+              <span class="tag">Payment Method</span>
+              <span class="tag">Tech Support</span>
+              <span class="tag">Online Security</span>
+              <span class="tag">Paperless Billing</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 4: Preprocessing -->
+      <section class="slide" data-slide="4" role="region" aria-roledescription="slide" aria-label="Slide 4 of 9: Preprocessing" hidden>
+        <div class="slide-inner">
+          <header class="slide-header">
+            <span class="kicker">03 • Data Preparation</span>
+            <h2 class="slide-title">Four preprocessing steps prepare clean inputs without leakage</h2>
+          </header>
+
+          <div class="flow-4">
+            <article class="card flow-step">
+              <div class="flow-step__num">1</div>
+              <h3>Fix <code>TotalCharges</code></h3>
+              <p>Converted text to numbers. The <strong>11 blanks</strong> were brand-new customers with <code>tenure = 0</code>, so they were filled with <strong>0</strong>.</p>
+            </article>
+
+            <div class="flow-arrow" aria-hidden="true">→</div>
+
+            <article class="card flow-step">
+              <div class="flow-step__num">2</div>
+              <h3>Encode Categories</h3>
+              <p>Mapped <code>Yes/No</code> columns to <strong>1/0</strong> and one-hot encoded multi-category columns like <code>Contract</code> and <code>PaymentMethod</code>.</p>
+            </article>
+
+            <div class="flow-arrow" aria-hidden="true">→</div>
+
+            <article class="card flow-step">
+              <div class="flow-step__num">3</div>
+              <h3>Scale Numerics</h3>
+              <p>Standardized <code>tenure</code>, <code>MonthlyCharges</code>, and <code>TotalCharges</code> for Logistic Regression (fit on training data only).</p>
+            </article>
+
+            <div class="flow-arrow" aria-hidden="true">→</div>
+
+            <article class="card flow-step">
+              <div class="flow-step__num flow-step__num--teal">4</div>
+              <h3>Stratified 80/20 Split</h3>
+              <p>Split into <strong>5,634</strong> train and <strong>1,409</strong> test rows, keeping the exact <strong>26.5%</strong> churn ratio in both.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 5: Models -->
+      <section class="slide" data-slide="5" role="region" aria-roledescription="slide" aria-label="Slide 5 of 9: Models" hidden>
+        <div class="slide-inner">
+          <header class="slide-header">
+            <span class="kicker">04 • Modeling Approach</span>
+            <h2 class="slide-title">Two interpretable models: feature weights vs. clear rules</h2>
+          </header>
+
+          <div class="grid-2">
+            <article class="card model-card model-card--steel">
+              <div class="model-card__head">
+                <span class="pill pill--steel">Baseline • Scaled Features</span>
+                <h3>Logistic Regression</h3>
+              </div>
+              <p class="model-card__lead">Weighs each feature and combines them into a churn probability.</p>
+              <ul class="clean-list">
+                <li><strong>Coefficients show risk drivers:</strong> positive weights raise churn risk; negative weights protect retention.</li>
+                <li><strong>Smooth risk scores:</strong> ranks every customer by probability for prioritized outreach.</li>
+                <li><strong>Trained twice:</strong> default setting vs. <code>class_weight="balanced"</code>.</li>
+              </ul>
+            </article>
+
+            <article class="card model-card model-card--teal">
+              <div class="model-card__head">
+                <span class="pill pill--teal">Rule-Based • Raw Units</span>
+                <h3>Decision Tree</h3>
+              </div>
+              <p class="model-card__lead">Asks a sequence of yes/no questions to split customers into risk groups.</p>
+              <ul class="clean-list">
+                <li><strong>Readable if/then rules:</strong> easy for marketing and operations teams to audit in real months and dollars.</li>
+                <li><strong>Constrained depth:</strong> capped at <code>max_depth=4</code> and <code>min_samples_leaf=50</code> to avoid overfitting.</li>
+                <li><strong>Trained twice:</strong> default setting vs. <code>class_weight="balanced"</code>.</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 6: Imbalance Problem -->
+      <section class="slide" data-slide="6" role="region" aria-roledescription="slide" aria-label="Slide 6 of 9: Imbalance Problem" hidden>
+        <div class="slide-inner">
+          <header class="slide-header">
+            <span class="kicker">05 • The Class Imbalance Trap</span>
+            <h2 class="slide-title">74% accuracy can mean nothing</h2>
+          </header>
+
+          <div class="grid-imbalance">
+            <article class="card dummy-card">
+              <span class="pill pill--grey">Naive Baseline</span>
+              <h3>"Always predict No" model</h3>
+              <div class="dummy-stats">
+                <div>
+                  <span class="dummy-stats__label">Accuracy</span>
+                  <div class="dummy-stats__val text-steel">73.5%</div>
+                </div>
+                <div>
+                  <span class="dummy-stats__label">Recall (Churners Caught)</span>
+                  <div class="dummy-stats__val text-coral">0%</div>
+                </div>
+              </div>
+              <p>Because 73.5% of customers stay, predicting "No" for everyone looks accurate on paper while catching <strong>zero</strong> churners.</p>
+            </article>
+
+            <div class="stack-gap">
+              <article class="card metric-def metric-def--coral">
+                <div class="metric-def__badge">Primary Business Metric</div>
+                <h3>Recall</h3>
+                <p>Of all customers who truly churned, how many did we catch?</p>
+              </article>
+
+              <article class="card metric-def metric-def--steel">
+                <h3>Precision</h3>
+                <p>Of all customers we flagged as high-risk, how many actually churned?</p>
+              </article>
+
+              <article class="card metric-def metric-def--teal">
+                <h3>F1 Score</h3>
+                <p>Single balance combining precision and recall into one score.</p>
+              </article>
+            </div>
+          </div>
+
+          <div class="callout callout--steel">
+            <strong>Fix:</strong> Setting <code>class_weight="balanced"</code> makes missed churners cost more during training so the models stop ignoring the minority class.
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 7: Results -->
+      <section class="slide" data-slide="7" role="region" aria-roledescription="slide" aria-label="Slide 7 of 9: Results" hidden>
+        <div class="slide-inner results-layout">
+          <header class="slide-header slide-header--compact">
+            <span class="kicker">06 • Evaluation Results</span>
+            <h2 class="slide-title">Balancing raises recall from ~56% to 78%</h2>
+          </header>
+
+          <div class="results-top">
+            <div class="card table-card">
+              <table class="results-table" aria-label="Model performance comparison before and after class balancing">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Setting</th>
+                    <th>Accuracy</th>
+                    <th>Precision</th>
+                    <th>Recall</th>
+                    <th>F1</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="row-muted">
+                    <td>Always predict No</td>
+                    <td>-</td>
+                    <td>0.735</td>
+                    <td>0</td>
+                    <td>0</td>
+                    <td>0</td>
+                  </tr>
+                  <tr>
+                    <td>Logistic Regression</td>
+                    <td><span class="badge-before">Before</span></td>
+                    <td>0.806</td>
+                    <td>0.659</td>
+                    <td>0.559</td>
+                    <td>0.605</td>
+                  </tr>
+                  <tr class="row-highlight">
+                    <td>Logistic Regression</td>
+                    <td><span class="badge-after">After (balanced)</span></td>
+                    <td>0.738</td>
+                    <td>0.504</td>
+                    <td class="cell-coral">0.783</td>
+                    <td>0.614</td>
+                  </tr>
+                  <tr>
+                    <td>Decision Tree</td>
+                    <td><span class="badge-before">Before</span></td>
+                    <td>0.796</td>
+                    <td>0.644</td>
+                    <td>0.513</td>
+                    <td>0.571</td>
+                  </tr>
+                  <tr class="row-highlight">
+                    <td>Decision Tree</td>
+                    <td><span class="badge-after">After (balanced)</span></td>
+                    <td>0.746</td>
+                    <td>0.514</td>
+                    <td class="cell-coral">0.783</td>
+                    <td>0.621</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="results-right">
+              <div class="card kpi-mini">
+                <div class="kpi-mini__num">78%</div>
+                <div class="kpi-mini__text">
+                  <strong>Recall after balancing</strong>
+                  <span>Up from 55.9% (LR) and 51.3% (DT)</span>
+                </div>
+              </div>
+
+              <div class="card chart-card chart-card--recall">
+                <h3 class="chart-title">Recall: Before vs. After Balancing</h3>
+                <div class="chart-wrap chart-wrap--recall">
+                  <canvas id="chart-recall" aria-label="Grouped bar chart comparing recall before and after balancing for Logistic Regression and Decision Tree"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="cm-grid" aria-label="Four 2 by 2 confusion matrices on a steel-blue scale">
+            <div class="card cm-card">
+              <div class="cm-card__title">Logistic Regression <span class="badge-before">Before</span></div>
+              <div class="cm-matrix" data-cm="lr-before"></div>
+            </div>
+            <div class="card cm-card">
+              <div class="cm-card__title">Logistic Regression <span class="badge-after">After</span></div>
+              <div class="cm-matrix" data-cm="lr-after"></div>
+            </div>
+            <div class="card cm-card">
+              <div class="cm-card__title">Decision Tree <span class="badge-before">Before</span></div>
+              <div class="cm-matrix" data-cm="dt-before"></div>
+            </div>
+            <div class="card cm-card">
+              <div class="cm-card__title">Decision Tree <span class="badge-after">After</span></div>
+              <div class="cm-matrix" data-cm="dt-after"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 8: Key Insights -->
+      <section class="slide" data-slide="8" role="region" aria-roledescription="slide" aria-label="Slide 8 of 9: Key Insights" hidden>
+        <div class="slide-inner insights-layout">
+          <header class="slide-header slide-header--compact">
+            <span class="kicker">07 • Key Insights</span>
+            <h2 class="slide-title">Who churns? Month-to-month, early tenure, high bills, no tech support</h2>
+          </header>
+
+          <div class="insights-grid">
+            <article class="card chart-card">
+              <h3 class="chart-title">Churn Rate by Contract</h3>
+              <div class="chart-wrap">
+                <canvas id="chart-contract" aria-label="Bar chart of churn rate by contract: Month-to-month 42.7%, One year 11.3%, Two year 2.8%"></canvas>
+              </div>
+            </article>
+
+            <article class="card chart-card">
+              <h3 class="chart-title">Churn Rate by Tenure</h3>
+              <div class="chart-wrap">
+                <canvas id="chart-tenure" aria-label="Bar chart of churn rate by tenure: 0-6 months 52.9%, 7-12 35.9%, 13-24 28.7%, 25-48 20.4%, 49-72 9.5%"></canvas>
+              </div>
+            </article>
+
+            <article class="card chart-card">
+              <h3 class="chart-title">Churn Rate by Monthly Charges</h3>
+              <div class="chart-wrap">
+                <canvas id="chart-charges" aria-label="Bar chart of churn rate by monthly charges: under 35 dollars 10.9%, 35-70 23.9%, 70-90 37.8%, 90+ 32.8%"></canvas>
+              </div>
+            </article>
+
+            <article class="card chart-card">
+              <h3 class="chart-title">Churn Rate by Tech Support</h3>
+              <div class="chart-wrap">
+                <canvas id="chart-support" aria-label="Bar chart of churn rate by tech support: No 41.6%, Yes 15.2%, No internet 7.4%"></canvas>
+              </div>
+            </article>
+          </div>
+
+          <div class="callout callout--coral">
+            <strong>Decision Tree Rules:</strong>
+            <span><code>Month-to-month + fiber optic → churn risk</code></span>
+            <span class="rule-sep" aria-hidden="true">|</span>
+            <span><code>Month-to-month + no fiber + tenure ≤ 5 months → churn risk</code></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slide 9: Business Use -->
+      <section class="slide" data-slide="9" role="region" aria-roledescription="slide" aria-label="Slide 9 of 9: Business Use" hidden>
+        <div class="slide-inner">
+          <header class="slide-header">
+            <span class="kicker">08 • Actionable Deployment</span>
+            <h2 class="slide-title">Targeted retention turns predictions into saved revenue</h2>
+          </header>
+
+          <div class="flow-3">
+            <article class="card flow-step">
+              <div class="flow-step__num">1</div>
+              <h3>Score every customer</h3>
+              <p>Run the balanced model each billing cycle to assign every active subscriber a live churn probability.</p>
+            </article>
+
+            <div class="flow-arrow" aria-hidden="true">→</div>
+
+            <article class="card flow-step">
+              <div class="flow-step__num">2</div>
+              <h3>Flag high-risk group</h3>
+              <p>Focus outreach on top-risk segments: month-to-month contracts, new tenure, fiber optic, and no tech support.</p>
+            </article>
+
+            <div class="flow-arrow" aria-hidden="true">→</div>
+
+            <article class="card flow-step">
+              <div class="flow-step__num flow-step__num--teal">3</div>
+              <h3>Send targeted offer</h3>
+              <p>Deliver a tailored discount, free tech support month, or an incentive to lock into a one-year plan.</p>
+            </article>
+          </div>
+
+          <div class="grid-2-unequal">
+            <div class="callout callout--teal">
+              <strong>Why this wins:</strong> Instead of discounting everyone, retention budget targets the <strong>78% of churners</strong> the balanced model catches.
+            </div>
+            <div class="callout callout--amber">
+              <strong>Limitation:</strong> Precision is <strong>~50%</strong>, so roughly half of flagged customers would not have left. Keep offer costs low enough to stay profitable.
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Dock -->
+    <nav id="nav-dock" class="nav-dock" aria-label="Slide navigation">
+      <button id="btn-prev" class="nav-btn" type="button" aria-label="Previous slide">
+        <span aria-hidden="true">←</span> Previous
+      </button>
+
+      <div class="nav-center">
+        <div id="slide-dots" class="slide-dots" role="tablist" aria-label="Select slide"></div>
+        <span id="slide-counter" class="slide-counter" aria-live="polite">1 / 9</span>
+      </div>
+
+      <button id="btn-next" class="nav-btn nav-btn--primary" type="button" aria-label="Next slide">
+        Next <span aria-hidden="true">→</span>
+      </button>
+    </nav>
+  </div>
+</body>
+</html>
