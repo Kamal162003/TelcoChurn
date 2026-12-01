@@ -97,6 +97,405 @@
     grid: "rgba(29, 53, 87, 0.08)",
   };
 
+  // Pure-JS ML inference engine backed by model_artifact.json (used on static hosts like Vercel)
+  class ClientML {
+    constructor(artifact) {
+      this.artifact = artifact;
+      this.numIdx = artifact.numericCols.map((c) => artifact.featureColumns.indexOf(c));
+    }
+
+    static parseYesNo(val) {
+      if (typeof val === "number") return val > 0 ? 1 : 0;
+      const s = String(val ?? "").trim().toLowerCase();
+      return s === "yes" || s === "1" || s === "true" || s === "y" ? 1 : 0;
+    }
+
+    static riskTier(prob) {
+      if (prob >= 0.65) return "High Risk";
+      if (prob >= 0.40) return "Moderate Risk";
+      return "Low Risk";
+    }
+
+    static sigmoid(z) {
+      if (z >= 0) {
+        const ez = Math.exp(-z);
+        return 1 / (1 + ez);
+      }
+      const ez = Math.exp(z);
+      return ez / (1 + ez);
+    }
+
+    normalizeCustomer(payload) {
+      const merged = { ...this.artifact.defaultCustomer, ...payload };
+      const tenureRaw = Number(merged.tenure);
+      merged.tenure = Number.isFinite(tenureRaw) ? Math.max(0, tenureRaw) : 0;
+      const monthlyRaw = Number(merged.MonthlyCharges);
+      merged.MonthlyCharges = Number.isFinite(monthlyRaw)
+        ? monthlyRaw
+        : this.artifact.defaultCustomer.MonthlyCharges;
+      const totalRaw = Number(merged.TotalCharges);
+      merged.TotalCharges = Number.isFinite(totalRaw) ? totalRaw : 0;
+
+      if (String(merged.InternetService).trim().toLowerCase() === "no") {
+        [
+          "OnlineSecurity",
+          "OnlineBackup",
+          "DeviceProtection",
+          "TechSupport",
+          "StreamingTV",
+          "StreamingMovies",
+        ].forEach((col) => {
+          merged[col] = "No internet service";
+        });
+      }
+      if (ClientML.parseYesNo(merged.PhoneService) === 0) {
+        merged.MultipleLines = "No phone service";
+      }
+      return merged;
+    }
+
+    encodeRow(merged) {
+      const { featureColumns, yesNoCols, numericCols, multiCatCols, scaler } = this.artifact;
+      const rawVec = featureColumns.map((col) => {
+        if (col === "gender") {
+          const g = String(merged.gender ?? "").trim().toLowerCase();
+          return g === "male" || g === "1" || g === "m" ? 1 : 0;
+        }
+        if (col === "SeniorCitizen" || yesNoCols.includes(col)) {
+          return ClientML.parseYesNo(merged[col]);
+        }
+        if (numericCols.includes(col)) {
+          return Number(merged[col] || 0);
+        }
+        for (const base of multiCatCols) {
+          const prefix = `${base}_`;
+          if (col.startsWith(prefix)) {
+            const cat = col.slice(prefix.length);
+            return String(merged[base] ?? "").trim() === cat ? 1 : 0;
+          }
+        }
+        return 0;
+      });
+
+      const scaledVec = rawVec.slice();
+      this.numIdx.forEach((featIdx, i) => {
+        scaledVec[featIdx] = (rawVec[featIdx] - scaler.mean[i]) / scaler.scale[i];
+      });
+      return { rawVec, scaledVec };
+    }
+
+    predictLogistic(model, scaledVec) {
+      let z = model.intercept;
+      for (let i = 0; i < scaledVec.length; i++) {
+        z += model.coef[i] * scaledVec[i];
+      }
+      const prob = ClientML.sigmoid(z);
+      return { prob, pred: prob >= 0.5 ? 1 : 0 };
+    }
+
+    predictTree(tree, rawVec, includePath = false) {
+      let nodeId = 0;
+      const path = [];
+      const { featureColumns, featureLabels, numericCols } = this.artifact;
+
+      while (tree.childrenLeft[nodeId] !== -1) {
+        const featIdx = tree.feature[nodeId];
+        const featName = featureColumns[featIdx];
+        const threshold = tree.threshold[nodeId];
+        const val = rawVec[featIdx];
+        const wentLeft = val <= threshold;
+
+        if (includePath) {
+          const label = featureLabels[featName] || featName;
+          let rule;
+          let actual;
+          if (numericCols.includes(featName)) {
+            const op = wentLeft ? "<=" : ">";
+            rule = `${label} ${op} ${threshold.toFixed(2)}`;
+            actual = featName === "tenure" ? `${Math.round(val)} months` : `$${val.toFixed(2)}`;
+          } else {
+            rule = `${label} = ${wentLeft ? "No" : "Yes"}`;
+            actual = val > 0.5 ? "Yes" : "No";
+          }
+          path.push({ type: "split", feature: featName, rule, actual });
+        }
+
+        nodeId = wentLeft ? tree.childrenLeft[nodeId] : tree.childrenRight[nodeId];
+      }
+
+      const counts = tree.value[nodeId];
+      const total = counts[0] + counts[1];
+      const prob = total > 0 ? counts[1] / total : 0;
+      const pred = prob >= 0.5 ? 1 : 0;
+
+      if (includePath) {
+        path.push({
+          type: "leaf",
+          prediction: pred === 1 ? "Churn" : "Stay",
+          leafChurnShare: Number((prob * 100).toFixed(1)),
+          samples: tree.nNodeSamples[nodeId],
+        });
+      }
+      return { prob, pred, path };
+    }
+
+    buildRecommendations(customer, prob) {
+      const recs = [];
+      const contract = String(customer.Contract || "");
+      const internet = String(customer.InternetService || "");
+      const techSupport = String(customer.TechSupport || "");
+      const onlineSec = String(customer.OnlineSecurity || "");
+      const payment = String(customer.PaymentMethod || "");
+      const tenure = Number(customer.tenure || 0);
+      const monthly = Number(customer.MonthlyCharges || 0);
+
+      if (contract === "Month-to-month") {
+        recs.push({
+          title: "Offer 1-Year / 2-Year Contract Upgrade",
+          detail:
+            "Month-to-month customers churn at 42.7% vs. 11.3% (1-yr) and 2.8% (2-yr). Pitch a 10–15% loyalty discount for locking in an annual plan.",
+          priority: "high",
+        });
+      }
+      if (internet === "Fiber optic" && techSupport === "No") {
+        recs.push({
+          title: "Bundle Free Tech Support Trial",
+          detail:
+            "Fiber customers without Tech Support show elevated churn (41.6% overall without support). Include 2–3 months of complimentary priority support.",
+          priority: "high",
+        });
+      }
+      if (tenure <= 6) {
+        recs.push({
+          title: "Early-Tenure Onboarding Check-In",
+          detail:
+            "Customers in months 0–6 have the highest churn rate (52.9%). Trigger a proactive onboarding call and billing clarity check.",
+          priority: "high",
+        });
+      }
+      if (internet !== "No" && onlineSec === "No") {
+        recs.push({
+          title: "Add Online Security Bundle",
+          detail: "Security add-ons strengthen stickiness and reduce churn risk in Logistic Regression.",
+          priority: "medium",
+        });
+      }
+      if (payment === "Electronic check") {
+        recs.push({
+          title: "Incentivize Auto-Pay Migration",
+          detail:
+            "Electronic check correlates with higher churn. Offer a one-time $10 bill credit for switching to automatic card or bank transfer.",
+          priority: "medium",
+        });
+      }
+      if (monthly >= 70 && prob >= 0.4) {
+        recs.push({
+          title: "Targeted Bill-Relief Credit",
+          detail:
+            "Monthly charges >= $70 carry 32.8%–37.8% churn. With ~50% balanced precision, cap incentives below expected LTV loss.",
+          priority: "medium",
+        });
+      }
+      if (recs.length === 0) {
+        recs.push({
+          title: "No Immediate Intervention Needed",
+          detail:
+            "Customer profile shows strong retention signals. Keep on standard loyalty communications without discounting margin.",
+          priority: "low",
+        });
+      }
+      return recs;
+    }
+
+    predictSingle(payload) {
+      const merged = this.normalizeCustomer(payload);
+      const { rawVec, scaledVec } = this.encodeRow(merged);
+      const { featureColumns, featureLabels, numericCols, lrBalanced, lrUnbalanced, dtBalanced, dtUnbalanced } =
+        this.artifact;
+
+      const lrBal = this.predictLogistic(lrBalanced, scaledVec);
+      const lrUnb = this.predictLogistic(lrUnbalanced, scaledVec);
+      const dtBal = this.predictTree(dtBalanced, rawVec, true);
+      const dtUnb = this.predictTree(dtUnbalanced, rawVec, false);
+
+      const drivers = [];
+      for (let i = 0; i < featureColumns.length; i++) {
+        const feat = featureColumns[i];
+        if (!numericCols.includes(feat) && rawVec[i] === 0) continue;
+        const contrib = lrBalanced.coef[i] * scaledVec[i];
+        drivers.push({
+          feature: feat,
+          label: featureLabels[feat] || feat,
+          contribution: Number(contrib.toFixed(3)),
+          direction: contrib >= 0 ? "risk" : "retain",
+        });
+      }
+      drivers.sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+
+      return {
+        riskTier: ClientML.riskTier(lrBal.prob),
+        lrBalanced: {
+          probability: Number((lrBal.prob * 100).toFixed(1)),
+          prediction: lrBal.pred === 1 ? "Churn" : "Stay",
+        },
+        lrUnbalanced: {
+          probability: Number((lrUnb.prob * 100).toFixed(1)),
+          prediction: lrUnb.pred === 1 ? "Churn" : "Stay",
+        },
+        dtBalanced: {
+          probability: Number((dtBal.prob * 100).toFixed(1)),
+          prediction: dtBal.pred === 1 ? "Churn" : "Stay",
+          path: dtBal.path,
+        },
+        dtUnbalanced: {
+          probability: Number((dtUnb.prob * 100).toFixed(1)),
+          prediction: dtUnb.pred === 1 ? "Churn" : "Stay",
+        },
+        drivers: drivers.slice(0, 10),
+        recommendations: this.buildRecommendations(merged, lrBal.prob),
+      };
+    }
+
+    static parseCsv(text) {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"' && text[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            field += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ",") {
+          row.push(field);
+          field = "";
+        } else if (ch === "\n" || ch === "\r") {
+          if (ch === "\r" && text[i + 1] === "\n") i++;
+          row.push(field);
+          field = "";
+          if (row.some((c) => c.trim() !== "")) rows.push(row);
+          row = [];
+        } else {
+          field += ch;
+        }
+      }
+      if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        if (row.some((c) => c.trim() !== "")) rows.push(row);
+      }
+      return rows;
+    }
+
+    predictCsv(csvText) {
+      const parsed = ClientML.parseCsv(csvText);
+      if (parsed.length < 2) {
+        throw new Error("Uploaded CSV contains no data rows.");
+      }
+      const headers = parsed[0].map((h) => h.trim());
+      const dataRows = parsed.slice(1);
+      if (dataRows.length > 10000) {
+        throw new Error("CSV exceeds maximum 10,000 rows per request.");
+      }
+
+      const hasId = headers.includes("customerID");
+      const hasChurn = headers.includes("Churn");
+      const outRows = [];
+      let high = 0;
+      let mod = 0;
+      let low = 0;
+      let flagged = 0;
+      let probSum = 0;
+
+      dataRows.forEach((cols, idx) => {
+        const rec = {};
+        headers.forEach((h, colIdx) => {
+          rec[h] = cols[colIdx] ?? "";
+        });
+
+        const merged = this.normalizeCustomer(rec);
+        const { rawVec, scaledVec } = this.encodeRow(merged);
+        const lr = this.predictLogistic(this.artifact.lrBalanced, scaledVec);
+        const dt = this.predictTree(this.artifact.dtBalanced, rawVec, false);
+        const tier = ClientML.riskTier(lr.prob);
+
+        if (tier === "High Risk") high++;
+        else if (tier === "Moderate Risk") mod++;
+        else low++;
+        if (lr.pred === 1) flagged++;
+        probSum += lr.prob;
+
+        const item = {
+          customerID: hasId && rec.customerID ? String(rec.customerID) : `Row-${idx + 1}`,
+          contract: String(merged.Contract),
+          tenure: Math.round(merged.tenure),
+          monthlyCharges: Number(merged.MonthlyCharges.toFixed(2)),
+          internetService: String(merged.InternetService),
+          lrProbability: Number((lr.prob * 100).toFixed(1)),
+          lrPrediction: lr.pred === 1 ? "Churn" : "Stay",
+          dtPrediction: dt.pred === 1 ? "Churn" : "Stay",
+          riskTier: tier,
+        };
+        if (hasChurn) item.actualChurn = String(rec.Churn ?? "");
+        outRows.push(item);
+      });
+
+      outRows.sort((a, b) => b.lrProbability - a.lrProbability);
+      return {
+        summary: {
+          totalRows: outRows.length,
+          predictedChurners: flagged,
+          predictedChurnRate: Number(((flagged / outRows.length) * 100).toFixed(1)),
+          highRisk: high,
+          moderateRisk: mod,
+          lowRisk: low,
+          avgProbability: Number(((probSum / outRows.length) * 100).toFixed(1)),
+        },
+        rows: outRows,
+      };
+    }
+
+    queryCustomers(search, filterMode, limit, offset) {
+      let items = this.artifact.testRecords;
+      const q = search.trim().toLowerCase();
+      if (q) {
+        items = items.filter(
+          (r) =>
+            r.customerID.toLowerCase().includes(q) ||
+            r.features.Contract.toLowerCase().includes(q) ||
+            r.features.InternetService.toLowerCase().includes(q) ||
+            r.features.PaymentMethod.toLowerCase().includes(q)
+        );
+      }
+      if (filterMode === "high_risk") {
+        items = items.filter((r) => r.riskTier === "High Risk");
+      } else if (filterMode === "actual_churn") {
+        items = items.filter((r) => r.actualChurn === "Yes");
+      } else if (filterMode === "actual_stay") {
+        items = items.filter((r) => r.actualChurn === "No");
+      } else if (filterMode === "caught") {
+        items = items.filter((r) => r.actualChurn === "Yes" && r.lrPredicted === "Yes");
+      } else if (filterMode === "missed") {
+        items = items.filter((r) => r.actualChurn === "Yes" && r.lrPredicted === "No");
+      }
+
+      return {
+        total: items.length,
+        offset,
+        limit,
+        customers: items.slice(offset, offset + limit),
+      };
+    }
+  }
+
   // DOM refs
   const statusPill = document.getElementById("server-status");
   const navTabs = Array.from(document.querySelectorAll(".nav-tab"));
@@ -115,6 +514,8 @@
   const multipleLinesSelect = document.getElementById("f-MultipleLines");
   const internetAddons = Array.from(document.querySelectorAll("[data-internet-addon]"));
 
+  let backendMode = "loading"; // "api" | "static"
+  let clientEngine = null;
   let predictTimer = null;
   let insightsLoaded = false;
   let explorerLoaded = false;
@@ -123,7 +524,6 @@
   let expFilter = "all";
   let lastBatchRows = [];
 
-  // Helpers
   function riskBadgeClass(tier) {
     if (tier === "High Risk") return "badge badge--high";
     if (tier === "Moderate Risk") return "badge badge--moderate";
@@ -162,7 +562,6 @@
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  // Form synchronization
   function syncDependentFields() {
     const noInternet = internetSelect.value === "No";
     internetAddons.forEach((sel) => {
@@ -203,10 +602,8 @@
     const payload = {};
     const fields = form.querySelectorAll("select[name], input[name]");
     fields.forEach((el) => {
-      if (el.type === "number") {
+      if (el.type === "number" || el.name === "SeniorCitizen") {
         payload[el.name] = Number(el.value || 0);
-      } else if (el.name === "SeniorCitizen") {
-        payload[el.name] = Number(el.value);
       } else {
         payload[el.name] = el.value;
       }
@@ -226,17 +623,23 @@
     runPrediction();
   }
 
-  // Prediction rendering
   async function runPrediction() {
     const payload = getFormPayload();
     try {
-      const res = await fetch(`${API_BASE}/api/predict`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      let data;
+      if (backendMode === "api") {
+        const res = await fetch(`${API_BASE}/api/predict`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+      } else if (clientEngine) {
+        data = clientEngine.predictSingle(payload);
+      } else {
+        return;
+      }
       renderPrediction(data);
     } catch (err) {
       document.getElementById("pred-summary").textContent = `Prediction failed: ${err.message}`;
@@ -245,7 +648,7 @@
 
   function schedulePrediction() {
     clearTimeout(predictTimer);
-    predictTimer = setTimeout(runPrediction, 110);
+    predictTimer = setTimeout(runPrediction, 100);
   }
 
   function renderPrediction(data) {
@@ -275,7 +678,6 @@
     document.getElementById("cmp-lr-unb").textContent = `${data.lrUnbalanced.probability}% (${data.lrUnbalanced.prediction})`;
     document.getElementById("cmp-dt-unb").textContent = `${data.dtUnbalanced.probability}% (${data.dtUnbalanced.prediction})`;
 
-    // Drivers
     const driversHost = document.getElementById("drivers-list");
     const maxAbs = Math.max(0.25, ...data.drivers.map((d) => Math.abs(d.contribution)));
     driversHost.innerHTML = data.drivers
@@ -295,7 +697,6 @@
       })
       .join("");
 
-    // Decision tree path
     const treeHost = document.getElementById("tree-path");
     treeHost.innerHTML = data.dtBalanced.path
       .map((step, idx) => {
@@ -317,7 +718,6 @@
       })
       .join("");
 
-    // Recommendations
     const recsHost = document.getElementById("recs-list");
     recsHost.innerHTML = data.recommendations
       .map(
@@ -331,7 +731,6 @@
       .join("");
   }
 
-  // Form listeners
   tenureRange.addEventListener("input", () => {
     tenureInput.value = tenureRange.value;
     updateNumericLabels();
@@ -406,21 +805,49 @@
     reader.readAsText(file);
   }
 
+  async function getSampleCsvText() {
+    if (backendMode === "api") {
+      const res = await fetch(`${API_BASE}/api/sample-csv`);
+      return res.text();
+    }
+    return clientEngine ? clientEngine.artifact.sampleCsv : "";
+  }
+
   document.getElementById("btn-score-sample").addEventListener("click", async () => {
-    const res = await fetch(`${API_BASE}/api/sample-csv`);
-    const text = await res.text();
-    scoreCsvText(text);
+    const text = await getSampleCsvText();
+    if (text) scoreCsvText(text);
+  });
+
+  document.getElementById("btn-download-sample").addEventListener("click", async () => {
+    const text = await getSampleCsvText();
+    if (!text) return;
+    const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "telco_sample_25.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   });
 
   async function scoreCsvText(csvText) {
-    const res = await fetch(`${API_BASE}/api/predict-csv`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ csv: csvText }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      alert(data.error || "Failed to score CSV.");
+    let data;
+    try {
+      if (backendMode === "api") {
+        const res = await fetch(`${API_BASE}/api/predict-csv`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ csv: csvText }),
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to score CSV.");
+      } else if (clientEngine) {
+        data = clientEngine.predictCsv(csvText);
+      } else {
+        return;
+      }
+    } catch (err) {
+      alert(err.message || "Failed to score CSV.");
       return;
     }
 
@@ -509,11 +936,18 @@
   });
 
   async function loadExplorer() {
-    const q = encodeURIComponent(expSearch.value.trim());
-    const res = await fetch(
-      `${API_BASE}/api/customers?search=${q}&filter=${expFilter}&limit=${expLimit}&offset=${expOffset}`
-    );
-    const data = await res.json();
+    let data;
+    if (backendMode === "api") {
+      const q = encodeURIComponent(expSearch.value.trim());
+      const res = await fetch(
+        `${API_BASE}/api/customers?search=${q}&filter=${expFilter}&limit=${expLimit}&offset=${expOffset}`
+      );
+      data = await res.json();
+    } else if (clientEngine) {
+      data = clientEngine.queryCustomers(expSearch.value, expFilter, expLimit, expOffset);
+    } else {
+      return;
+    }
 
     const start = data.total === 0 ? 0 : data.offset + 1;
     const end = Math.min(data.total, data.offset + data.customers.length);
@@ -617,8 +1051,15 @@
   }
 
   async function loadInsights() {
-    const res = await fetch(`${API_BASE}/api/overview`);
-    const data = await res.json();
+    let data;
+    if (backendMode === "api") {
+      const res = await fetch(`${API_BASE}/api/overview`);
+      data = await res.json();
+    } else if (clientEngine) {
+      data = clientEngine.artifact.overview;
+    } else {
+      return;
+    }
 
     document.getElementById("ins-total").textContent = data.dataset.totalCustomers.toLocaleString();
     document.getElementById("ins-split").textContent = `${data.dataset.trainSize.toLocaleString()} / ${data.dataset.testSize.toLocaleString()}`;
@@ -717,18 +1158,40 @@
     }
   }
 
-  // Initial boot
+  // Initial boot: prefer local Python API when available, otherwise use model_artifact.json
   async function init() {
     syncDependentFields();
     updateNumericLabels();
+
+    if (window.location.protocol !== "file:") {
+      try {
+        const res = await fetch(`${API_BASE}/api/health`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.status === "ok") {
+            backendMode = "api";
+            statusPill.textContent = `ML Ready • ${data.rowsLoaded.toLocaleString()} rows`;
+            statusPill.className = "status-pill status-pill--ok";
+            runPrediction();
+            return;
+          }
+        }
+      } catch {
+        // Fall through to static model artifact
+      }
+    }
+
     try {
-      const res = await fetch(`${API_BASE}/api/health`);
-      const data = await res.json();
-      statusPill.textContent = `ML Ready • ${data.rowsLoaded.toLocaleString()} rows`;
+      const res = await fetch("model_artifact.json");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const artifact = await res.json();
+      clientEngine = new ClientML(artifact);
+      backendMode = "static";
+      statusPill.textContent = `ML Ready (Browser) • ${artifact.overview.dataset.totalCustomers.toLocaleString()} rows`;
       statusPill.className = "status-pill status-pill--ok";
       runPrediction();
     } catch {
-      statusPill.textContent = "Server Offline";
+      statusPill.textContent = "Model Load Failed";
       statusPill.className = "status-pill status-pill--err";
     }
   }

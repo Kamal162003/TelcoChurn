@@ -1,0 +1,7 @@
+server.py
+requirements.txt
+Telco_Churn_Prediction.ipynb
+Telco-Customer-Churn.csv
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

@@ -659,6 +659,55 @@ class TelcoChurnEngine:
             "customers": items[offset : offset + limit],
         }
 
+    @staticmethod
+    def _serialize_tree(dt_model: DecisionTreeClassifier) -> dict[str, Any]:
+        tree = dt_model.tree_
+        return {
+            "childrenLeft": tree.children_left.tolist(),
+            "childrenRight": tree.children_right.tolist(),
+            "feature": tree.feature.tolist(),
+            "threshold": [round(float(x), 6) for x in tree.threshold.tolist()],
+            "value": [
+                [round(float(v[0]), 6), round(float(v[1]), 6)]
+                for v in tree.value[:, 0, :].tolist()
+            ],
+            "nNodeSamples": tree.n_node_samples.tolist(),
+        }
+
+    def export_artifact(self, output_path: Path | str) -> Path:
+        sample_buf = io.StringIO()
+        self.raw.sample(n=25, random_state=42).to_csv(
+            sample_buf, index=False, quoting=csv.QUOTE_MINIMAL
+        )
+        artifact = {
+            "featureColumns": self.feature_columns,
+            "featureLabels": FEATURE_LABELS,
+            "numericCols": NUMERIC_COLS,
+            "yesNoCols": YES_NO_COLS,
+            "multiCatCols": MULTI_CAT_COLS,
+            "defaultCustomer": DEFAULT_CUSTOMER,
+            "scaler": {
+                "mean": [float(x) for x in self.scaler.mean_.tolist()],
+                "scale": [float(x) for x in self.scaler.scale_.tolist()],
+            },
+            "lrBalanced": {
+                "intercept": float(self.lr_balanced.intercept_[0]),
+                "coef": [float(x) for x in self.lr_balanced.coef_[0].tolist()],
+            },
+            "lrUnbalanced": {
+                "intercept": float(self.lr_before.intercept_[0]),
+                "coef": [float(x) for x in self.lr_before.coef_[0].tolist()],
+            },
+            "dtBalanced": self._serialize_tree(self.dt_balanced),
+            "dtUnbalanced": self._serialize_tree(self.dt_before),
+            "overview": self.overview_payload,
+            "testRecords": self.test_records,
+            "sampleCsv": sample_buf.getvalue(),
+        }
+        out = Path(output_path)
+        out.write_text(json.dumps(artifact, separators=(",", ":")), encoding="utf-8")
+        return out
+
 
 ENGINE = TelcoChurnEngine()
 
@@ -807,6 +856,9 @@ class ChurnRequestHandler(BaseHTTPRequestHandler):
             return
 
         self._send_json({"error": "Endpoint not found"}, HTTPStatus.NOT_FOUND)
+
+
+handler = ChurnRequestHandler
 
 
 class ThreadingHTTPServerV6(ThreadingHTTPServer):
